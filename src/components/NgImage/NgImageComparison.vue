@@ -17,5 +17,11 @@ section:nth-child(2) header{color:#ffcc66}
 .image-comparison:not(.enlarged) :deep(.dimensions){display:none}
 .image-comparison:not(.enlarged) :deep(.image-tools){left:8PX;right:8PX;gap:5PX;flex-wrap:wrap}
 .image-comparison:not(.enlarged) :deep(.image-tools button){padding:4PX 6PX}
-@media(max-width:1400px){.image-comparison:not(.enlarged){grid-template-columns:1fr;grid-template-rows:repeat(2,minmax(0,1fr));gap:6PX}}
+@media (orientation: portrait) {
+  .image-comparison:not(.enlarged) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: 6PX;
+  }
+}
 </style>

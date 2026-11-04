@@ -1,20 +1,20 @@
 <template>
   <section ref="host" class="factory-scene" aria-label="九条产线三维车间总览">
     <div class="scene-heading"><span class="scene-index">01 / FACTORY</span><h2>生产车间总览</h2><span class="scene-subtitle">九线协同 · 实时监测</span></div>
-    <div class="scene-legend"><span><i class="running"></i>运行</span><span><i class="fault"></i>异常</span><span><i class="stopped"></i>停止</span></div>
+    <div class="scene-legend"><span><i class="running"></i>运行</span><span><i class="fault"></i>异常</span><span><i class="stopped"></i>未接入</span></div>
     <div ref="viewport" class="scene-viewport"></div>
     <div v-if="unavailable" class="scene-unavailable">当前设备无法显示三维场景，请通过产线标签查看详情。</div>
-    <div class="scene-labels">
+    <div class="scene-labels" :class="{ 'scene-fallback': unavailable }">
       <button v-for="(machine, index) in machines" :key="machine.des" class="line-label" :class="[status(machine), { selected: hovered === index }]"
         :style="labelStyle(index)" :aria-label="`${machine.name}，${statusText(machine)}${machine.faultPoints?.length ? '，异常检测点：' + machine.faultPoints.map(point => point.point).join('、') : ''}`"
         @mouseenter="setHovered(index)" @mouseleave="setHovered(-1)" @focus="setHovered(index)" @blur="setHovered(-1)"
         @click.stop="emit('select', machine, $event)">
         <span class="machine-visual"><span class="status-halo" aria-hidden="true"></span><img :src="machine.img" :alt="machine.name" class="original-machine"><span class="running-flow" aria-hidden="true"></span></span>
-        <span class="line-label-main"><span class="status-symbol" aria-hidden="true">{{ status(machine) === 'fault' ? '!' : machine.isUsing ? '▶' : 'Ⅱ' }}</span><strong>{{ machine.name }}</strong></span>
+        <span class="line-label-main"><span class="status-symbol" aria-hidden="true">{{ status(machine) === 'fault' ? '!' : machine.isUsing ? '▶' : '○' }}</span><strong>{{ machine.name }}</strong><small v-if="status(machine) === 'stopped'">未接入</small></span>
         <span v-if="machine.faultPoints?.length" class="line-faults" :title="machine.faultPoints.map(point => point.point).join(' / ')">异常点 · {{ machine.faultPoints.map(point => point.point).join(' / ') }}</span>
       </button>
     </div>
-    <div class="scene-footer"><span class="view-hint"><i></i>斜俯视角 <b> / </b> 点击产线查看详情</span><span class="floor-caption">3 × 3 <b> / </b> 生产作业区</span></div>
+    <div class="scene-footer"><span class="view-hint"><i></i>斜俯视角 <b> / </b> 点击产线查看详情</span><span class="floor-caption">双列布局 <b> / </b> 生产作业区</span></div>
   </section>
 </template>
 
@@ -26,11 +26,21 @@ const props = defineProps({ machines: { type: Array, required: true } });
 const emit = defineEmits(['select']);
 const host = ref(null), viewport = ref(null), labels = ref([]), hovered = ref(-1), unavailable = ref(false);
 const status = machine => machine.faultPoints?.length ? 'fault' : machine.isUsing ? 'running' : 'stopped';
-const statusText = machine => ({ running: '运行中', fault: `检测异常 · ${machine.faultPoints?.length || 0}处`, stopped: '已停止' })[status(machine)];
+const statusText = machine => ({ running: '运行中', fault: `检测异常 · ${machine.faultPoints?.length || 0}处`, stopped: '未接入' })[status(machine)];
 let scene, camera, renderer, observer, disposed = false;
 let width = 1, height = 1, pointerStart = null;
 const lineGroups = [], anchors = [], materials = new Map();
 const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2();
+const rowsInFirstColumn = 7;
+const rowSpacing = 8.5;
+const slabWidth = 47;
+const slabDepth = (rowsInFirstColumn - 1) * rowSpacing + 4.6;
+const slabThickness = 1.1;
+
+function lineSlot(index) {
+  const column = Number(index >= rowsInFirstColumn);
+  return { column, row: index - column * rowsInFirstColumn };
+}
 
 function material(color, metalness = .3, roughness = .55) {
   const key = `${color}-${metalness}-${roughness}`;
@@ -46,66 +56,63 @@ function floorMark(x, z, w, d, color = 0x6e8797) { return box(scene, x, .045, z,
 
 function createFactory() {
   // The slab, aisles, equipment and shadows share one world coordinate system.
-  box(scene, 0, -.55, 0, 47, 1.1, 30, 0x263d50);
-  box(scene, 0, -.015, 0, 46.7, .04, 29.7, 0x354b5a, false);
+  const rearWallZ = -slabDepth / 2 + .6;
+  const aisleLength = slabDepth - 2.8;
+  box(scene, 0, -slabThickness / 2, 0, slabWidth, slabThickness, slabDepth, 0x263d50);
+  box(scene, 0, -.015, 0, 46.7, .04, slabDepth - .3, 0x354b5a, false);
   const grid = new THREE.GridHelper(46, 46, 0x506675, 0x405765);
-  grid.position.y = .015; grid.scale.z = 29.5 / 46; scene.add(grid);
-  // Two continuous logistics lanes, with solid safety boundaries and centre dashes.
-  for (const z of [-4.45, 4.45]) {
-    floorMark(0, z, 44, 2.05, 0x273e4c);
-    for (const edge of [-1, 1]) floorMark(0, z + edge * .94, 44, .065, 0xc6ac65);
-    for (let x = -21; x <= 21; x += 2.8) floorMark(x, z, 1.05, .055, 0x8495a0);
-  }
-  for (const x of [-7.5, 7.5]) {
-    floorMark(x, 0, 1.6, 27.2, 0x273e4c);
-    for (const edge of [-1, 1]) floorMark(x + edge * .72, 0, .055, 27.2, 0xb69f61);
-  }
+  grid.position.y = .015; grid.scale.z = (slabDepth - .5) / 46; scene.add(grid);
+  floorMark(0, 0, 2.8, aisleLength, 0x273e4c);
+  for (const x of [-1.3, 1.3]) floorMark(x, 0, .065, aisleLength, 0xc6ac65);
+  for (let row = -3; row <= 3; row++) floorMark(0, row * rowSpacing, .055, 1.2, 0x8495a0);
   // Cutaway rear wall and structural columns establish the scale of the workshop.
-  box(scene, 0, .7, -14.4, 46.6, 1.4, .28, 0x69808e);
-  box(scene, -23, .7, 0, .28, 1.4, 29, 0x597381);
+  box(scene, 0, .7, rearWallZ, 46.6, 1.4, .28, 0x69808e);
+  box(scene, -23, .7, 0, .28, 1.4, slabDepth - 1, 0x597381);
   for (const x of [-22.6, -7.5, 7.5, 22.6]) {
-    box(scene, x, 2.3, -14.2, .36, 4.6, .42, 0x92a6ad);
-    box(scene, x, .3, -14.2, .65, .6, .7, 0xbba15f);
+    box(scene, x, 2.3, rearWallZ + .2, .36, 4.6, .42, 0x92a6ad);
+    box(scene, x, .3, rearWallZ + .2, .65, .6, .7, 0xbba15f);
   }
-  for (const z of [-8.9, 0, 8.9]) {
+  for (const z of [-2 * rowSpacing, 0, 2 * rowSpacing]) {
     box(scene, -22.8, 1.8, z, .4, 3.6, .4, 0x80969f);
     for (let stripe = 0; stripe < 4; stripe++) box(scene, -22.56, .35 + stripe * .28, z, .025, .12, .42, 0xbda568, false);
   }
   // Low utility cabinets along the rear wall.
   for (let i = 0; i < 6; i++) {
-    box(scene, -19 + i * 1.1, .8, -13.35, .95, 1.6, .65, 0x9aaeb5);
-    box(scene, -19 + i * 1.1, 1.1, -12.99, .5, .35, .025, 0x203d4a, false);
+    box(scene, -19 + i * 1.1, .8, rearWallZ + 1.05, .95, 1.6, .65, 0x9aaeb5);
+    box(scene, -19 + i * 1.1, 1.1, rearWallZ + 1.41, .5, .35, .025, 0x203d4a, false);
   }
   props.machines.forEach((machine, index) => createLine(index));
 }
 
 function createLine(index) {
   const group = new THREE.Group();
-  const row = Math.floor(index / 3) - 1;
-  group.position.set((index % 3 - 1) * 15 + row * 2, 0, row * 8.9);
+  const { column, row } = lineSlot(index);
+  group.position.set(column === 0 ? -11 : 11, 0, (row - 3) * rowSpacing);
   group.userData.lineIndex = index; scene.add(group); lineGroups.push(group);
   // Keep the user's original equipment images; only build their floor work cells.
-  box(group, 0, .055, 0, 12.7, .06, 5.65, 0x415b67, false);
-  for (const z of [-2.82, 2.82]) box(group, 0, .095, z, 12.7, .025, .055, 0x7e9298, false);
-  for (const x of [-6.35, 6.35]) box(group, x, .095, 0, .055, .025, 5.65, 0x7e9298, false);
-  anchors.push(new THREE.Vector3(group.position.x, .2, group.position.z + 2.2));
+  box(group, 0, .055, 0, 18, .06, 3.4, 0x415b67, false);
+  for (const z of [-1.7, 1.7]) box(group, 0, .095, z, 18, .025, .055, 0x7e9298, false);
+  for (const x of [-9, 9]) box(group, x, .095, 0, .055, .025, 3.4, 0x7e9298, false);
+  anchors.push(new THREE.Vector3(group.position.x, .2, group.position.z));
 }
 
 function updateStatus() { render(); }
 watch(() => props.machines.map(machine => [machine.isUsing, machine.faultPoints?.length]), updateStatus, { deep: true });
 
 function labelStyle(index) {
-  if (unavailable.value) return { left: `${17 + index % 3 * 33}%`, top: `${35 + Math.floor(index / 3) * 27}%`, width: '24%' };
+  if (unavailable.value) {
+    const { column, row } = lineSlot(index);
+    return { left: `${27 + column * 46}%`, top: `${(row + .5) / rowsInFirstColumn * 100}%` };
+  }
   const point = labels.value[index];
-  return point ? { left: `${point.x}px`, top: `${point.y}px`, width: `${point.width}px`, zIndex: Math.round(point.y) } : { visibility: 'hidden' };
+  return point ? { left: `${point.x}px`, top: `${point.y}px`, zIndex: Math.round(point.y) } : { visibility: 'hidden' };
 }
 function render() {
   if (!renderer || disposed) return;
   renderer.render(scene, camera);
-  labels.value = anchors.map((anchor, index) => {
+  labels.value = anchors.map(anchor => {
     const p = anchor.clone().project(camera);
-    const edge = anchor.clone().add(new THREE.Vector3(11.7 * (.92 + Math.floor(index / 3) * .04), 0, 0)).project(camera);
-    return { x: (p.x + 1) * width / 2, y: (1 - p.y) * height / 2, width: Math.min(Math.abs(edge.x - p.x) * width / 2, width * .255, height * .55) };
+    return { x: (p.x + 1) * width / 2, y: (1 - p.y) * height / 2 };
   });
 }
 function setHovered(index) {
@@ -121,22 +128,25 @@ function fitCamera() {
   width = viewport.value.clientWidth; height = viewport.value.clientHeight;
   if (!width || !height) return;
   camera.updateMatrixWorld();
-  const bounds = new THREE.Box3(new THREE.Vector3(-24, -1.2, -15.5), new THREE.Vector3(24, 4.8, 15.5));
-  let maxX = 0;
-  for (const x of [bounds.min.x, bounds.max.x]) for (const y of [bounds.min.y, bounds.max.y]) for (const z of [bounds.min.z, bounds.max.z]) {
-    const p = new THREE.Vector3(x, y, z).applyMatrix4(camera.matrixWorldInverse);
-    maxX = Math.max(maxX, Math.abs(p.x));
+  // Reserve space for the equipment labels and keep the entire slab in view.
+  const bounds = new THREE.Box3().setFromPoints(anchors.map(anchor => anchor.clone().applyMatrix4(camera.matrixWorldInverse)));
+  const spanX = bounds.max.x - bounds.min.x;
+  const spanY = bounds.max.y - bounds.min.y;
+  camera.left = bounds.min.x - spanX * .095;
+  camera.right = bounds.max.x + spanX * .095;
+  camera.top = bounds.max.y + spanY * .28;
+  camera.bottom = bounds.min.y - spanY * .35;
+  for (const x of [-slabWidth / 2, slabWidth / 2]) {
+    for (const y of [-slabThickness, 0]) {
+      for (const z of [-slabDepth / 2, slabDepth / 2]) {
+        const corner = new THREE.Vector3(x, y, z).applyMatrix4(camera.matrixWorldInverse);
+        camera.left = Math.min(camera.left, corner.x - .5);
+        camera.right = Math.max(camera.right, corner.x + .5);
+        camera.top = Math.max(camera.top, corner.y + .5);
+        camera.bottom = Math.min(camera.bottom, corner.y - .5);
+      }
+    }
   }
-  // Frame the work cells instead of shrinking the entire slab to a centred model.
-  // Independent floor framing uses the wide panel while preserving image proportions.
-  camera.left = -maxX * 1.045; camera.right = maxX * 1.045;
-  const anchorHeights = anchors.map(anchor => anchor.clone().applyMatrix4(camera.matrixWorldInverse).y);
-  const maxAnchorY = Math.max(...anchorHeights), minAnchorY = Math.min(...anchorHeights);
-  const imageHeight = Math.min(width * .255, height * .55) / 1.9;
-  const topPadding = imageHeight * .88 + 8, bottomPadding = imageHeight * .12 + 50;
-  const scaleY = Math.max(1, height - topPadding - bottomPadding) / (maxAnchorY - minAnchorY);
-  camera.top = maxAnchorY + topPadding / scaleY;
-  camera.bottom = minAnchorY - bottomPadding / scaleY;
   camera.updateProjectionMatrix(); renderer.setSize(width, height); render();
 }
 function pick(event) {
@@ -185,7 +195,7 @@ onMounted(() => {
     sun.shadow.normalBias = .045; sun.shadow.bias = -.0002; scene.add(sun);
     const rim = new THREE.DirectionalLight(0x64bded, 1.4); rim.position.set(18, 12, -18); scene.add(rim);
     createFactory();
-    camera.position.set(-5, 48, 70); camera.lookAt(0, 0, 0); fitCamera(); updateStatus();
+    camera.position.set(-100, 62, 27); camera.lookAt(0, 0, 0); fitCamera(); updateStatus();
     observer = new ResizeObserver(fitCamera); observer.observe(viewport.value);
     viewport.value.addEventListener('pointermove', onPointerMove);
     viewport.value.addEventListener('pointerdown', onPointerDown);
@@ -222,14 +232,17 @@ h2 { margin: 0; color: #d6e9f2; font-size: 16PX; font-weight: 500; letter-spacin
 .scene-legend span { display: flex; align-items: center; gap: 5PX; }
 .scene-legend i, .line-label i { width: 5PX; height: 5PX; border-radius: 50%; display: inline-block; background: var(--status); box-shadow: 0 0 6PX color-mix(in srgb, var(--status) 50%, transparent); flex-shrink: 0; }
 .running { --status: #46e4c5; } .fault { --status: #ff6a66; } .stopped { --status: #a3b1bf; }
-.scene-viewport, .scene-labels { position: absolute; inset: 45PX 8PX 36PX; }
+.scene-viewport, .scene-labels { position: absolute; inset: 38PX 8PX 27PX; }
 .scene-viewport { touch-action: none; }
-.scene-viewport :deep(canvas) { display: block; width: 100%; height: 100%; opacity: .3; }
+.scene-viewport :deep(canvas) { display: block; width: 100%; height: 100%; opacity: .64; }
 .scene-labels { pointer-events: none; }
-.line-label { position: absolute; transform: translate(-50%, -88%); border: 0; padding: 0; background: transparent; color: #d7e7ef; cursor: pointer; pointer-events: auto; font-family: inherit; transition: filter .2s; }
-.machine-visual { position: relative; display: block; isolation: isolate; }
-.original-machine { display: block; width: 100%; height: auto; filter: drop-shadow(9PX 15PX 6PX #0008); transition: transform .25s, filter .25s; pointer-events: none; }
-.line-label-main { position: absolute; top: 78%; left: 74%; transform: translateX(-50%) rotate(-20deg) skewX(-18deg) scaleY(.78); transform-origin: center; display: flex; align-items: center; justify-content: center; gap: 7PX; white-space: nowrap; width: max-content; padding: 5PX 11PX; border: 1PX solid color-mix(in srgb, var(--status) 36%, transparent); border-radius: 1PX; background: color-mix(in srgb, var(--status) 9%, transparent); color: var(--status); text-shadow: 0 0 7PX color-mix(in srgb, var(--status) 40%, transparent); }
+.line-label { position: absolute; transform: translate(-50%, -50%); display: flex; align-items: center; justify-content: center; width: 35%; height: calc(100% / 7 - 4PX); border: 0; padding: 0; background: transparent; color: #d7e7ef; cursor: pointer; pointer-events: auto; font-family: inherit; transition: filter .2s; }
+.scene-labels:not(.scene-fallback) .line-label { width: 14%; height: 24%; }
+.machine-visual { position: relative; display: block; isolation: isolate; width: 58%; height: 100%; }
+.scene-labels:not(.scene-fallback) .machine-visual { width: 100%; }
+.scene-labels:not(.scene-fallback) .line-label-main { position: absolute; top: 91%; left: 50%; transform: translateX(-50%); }
+.original-machine { display: block; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(9PX 15PX 6PX #0008); transition: transform .25s, filter .25s; pointer-events: none; }
+.line-label-main { display: flex; align-items: center; justify-content: center; gap: 7PX; white-space: nowrap; width: max-content; padding: 3PX 8PX; border: 1PX solid color-mix(in srgb, var(--status) 46%, transparent); border-radius: 1PX; background: color-mix(in srgb, var(--status) 13%, #071521); color: var(--status); text-shadow: 0 0 7PX color-mix(in srgb, var(--status) 40%, transparent); }
 .status-symbol { display: grid; place-items: center; width: 12PX; height: 12PX; color: var(--status); font: bold 10PX Arial, sans-serif; }
 .status-halo { position: absolute; z-index: -1; left: 8%; right: 4%; bottom: -4PX; height: 34%; border-radius: 50%; transform: skewX(-22deg); background: radial-gradient(ellipse, color-mix(in srgb, var(--status) 32%, transparent), transparent 70%); pointer-events: none; }
 .running .original-machine { filter: drop-shadow(9PX 15PX 6PX #0008) drop-shadow(0 0 4PX #46e4c533); }
@@ -239,13 +252,20 @@ h2 { margin: 0; color: #d6e9f2; font-size: 16PX; font-weight: 500; letter-spacin
 .fault .status-halo { height: 45%; animation: fault-breathe 1.8s ease-in-out infinite; background: radial-gradient(ellipse, #ff504c66, #ff504c22 45%, transparent 72%); }
 .fault .status-symbol { color: #ff8986; animation: fault-breathe 1.8s ease-in-out infinite; }
 .fault .line-label-main { background: #ff504c16; text-shadow: 0 0 8PX #ff504c88; }
-.stopped .original-machine { filter: grayscale(.9) brightness(.75) drop-shadow(9PX 15PX 6PX #0008); }
+.stopped .machine-visual { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; }
+.stopped .original-machine {
+  width: auto; height: auto; max-width: 100%; max-height: 100%;
+  /* Mask the old status badge embedded in the equipment artwork. */
+  clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0,
+    56% 48%, 76.5% 32%, 80.5% 51%, 60.5% 65.5%, 56% 48%, 0 0);
+  filter: grayscale(.9) brightness(.75) drop-shadow(9PX 15PX 6PX #0008);
+}
 .stopped .status-halo { opacity: .3; }
 @keyframes conveyor-flow { 0% { translate: 0 0; opacity: 0; } 20%, 75% { opacity: .85; } 100% { translate: 110% -40%; opacity: 0; } }
 @keyframes fault-breathe { 0%, 100% { opacity: .5; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .running .running-flow, .fault .status-halo, .fault .status-symbol { animation: none; } }
 .line-label strong { font-size: 14PX; font-weight: 600; letter-spacing: 2PX; }
-.line-label.selected .original-machine, .line-label:hover .original-machine, .line-label:focus-visible .original-machine { transform: translateY(-5PX); }
+.line-label.selected .original-machine, .line-label:hover .original-machine, .line-label:focus-visible .original-machine { transform: translateY(-2PX); }
 .line-label:focus-visible { outline: 1PX solid #9eeaff; border-radius: 4PX; }
 .line-label.selected .line-label-main { border-color: var(--status); }
 .line-faults { position: absolute; top: calc(100% + 8PX); left: 74%; transform: translateX(-50%); display: none; color: #ffb9a8; font-size: 9PX; background: #431f23ed; padding: 3PX 6PX; max-width: 95%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }

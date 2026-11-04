@@ -6,7 +6,7 @@
       :title="`${row.name}产线 · ${row.note}\n班次产量：${row.productionCount ?? '—'}\n${row.insufficient ? '暂时未达到评分条件，产量达到 1000 后开始评分' : '评分：' + label(row.value) + (row.value == null ? '' : ' 分')}\n仪表刻度 0—100，数值保留实际得分`"
       >
       <span class="line-name">{{ row.name }}产线<span v-if="row.value < 0" class="negative-tag">负分</span></span>
-      <div v-if="row.insufficient" class="score-condition"><span>暂时未达到评分条件</span><small>产量 {{ row.productionCount.toLocaleString('zh-CN') }} / {{ MIN_SCORE_PRODUCTION }}</small></div>
+      <div v-if="row.insufficient" class="score-condition"><span class="condition-full">暂时未达到评分条件</span><span class="condition-short">未达评分门槛</span><small>产量 {{ row.productionCount.toLocaleString('zh-CN') }} / {{ MIN_SCORE_PRODUCTION }}</small></div>
       <div v-else class="dial">
         <svg viewBox="0 0 120 66" aria-hidden="true">
           <path class="dial-ticks" d="M 8 60 A 52 52 0 0 1 112 60" pathLength="100" />
@@ -47,6 +47,7 @@ small { font: 8PX 'Microsoft YaHei', sans-serif; padding-left: 2PX; }
 .missing .dial-ticks { stroke: #647f9522; }
 .score-condition { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3PX; width: 100%; }
 .score-condition > span { color: #c4b18a; font: 10PX 'Microsoft YaHei', sans-serif; line-height: 1.2; text-align: center; }
+.condition-short { display: none; }
 .score-condition small { color: #7194ac; font-size: 9PX; padding: 0; }
 .score-gauges.single { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 .single .score-card { padding: 8PX; }
@@ -54,5 +55,14 @@ small { font: 8PX 'Microsoft YaHei', sans-serif; padding-left: 2PX; }
 .single strong { font-size: clamp(23PX, 2vw, 38PX); }
 .single .score-condition > span { font-size: 12PX; }
 @media (max-height: 850PX) { .score-gauges { gap: 4PX; padding: 2PX 0; } .score-card { padding: 2PX 3PX; } .line-name { font-size: 9PX; line-height: 11PX; } strong { font-size: 14PX; } }
+@media (max-height: 850PX) {
+  .score-gauges:not(.single) .score-card { justify-content: center; gap: 2PX; }
+  .score-gauges:not(.single) .score-condition,
+  .score-gauges:not(.single) .dial { flex: 0 0 auto; }
+  .score-gauges:not(.single) .condition-short { display: block; white-space: nowrap; }
+  .score-gauges:not(.single) .condition-full,
+  .score-gauges:not(.single) .score-condition small,
+  .score-gauges:not(.single) svg { display: none; }
+}
 @media (prefers-reduced-motion: reduce) { .dial-progress { transition: none; } }
 </style>
