@@ -197,7 +197,7 @@ src/api/api/LargeScreenData.js
 接口：
 
 ```js
-getlineInfo(data)
+getlineInfo()
 ```
 
 请求地址：
@@ -208,10 +208,9 @@ POST /LineInfo/LineInfo
 
 用途：
 
-- 获取产线列表
-- 获取产线产量
-- 获取剔除数
-- 获取检测点状态
+无请求参数和请求体。后端按产线与采集库返回实时数据。首页每条产线取产量最大的采集库，并使用同一采集库的剔除数计算合格率。
+
+采集库弹窗使用 GET /LineInfo/LineInfo。查询参数为 line 和 pcname，取全量接口返回的原始值。单库响应的 data 是对象。
 
 ### NG 图片列表
 

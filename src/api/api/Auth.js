@@ -1,4 +1,5 @@
 import request from '../request'
+import { getToken } from '../authSession';
 
 // 登录
 export function login(data) {
@@ -20,7 +21,7 @@ export function register(data) {
 
 // 退出登录
 export function logout(token) {
-    const authToken = token || localStorage.getItem('token') || localStorage.getItem('access_token')
+    const authToken = token || getToken()
 
     return request({
         url: '/api/Auth/logout',

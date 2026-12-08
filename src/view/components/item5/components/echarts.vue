@@ -31,7 +31,7 @@ export default {
   mounted() {
     this.initChart();
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.cleanup();
   },
   methods: {
@@ -83,8 +83,9 @@ export default {
       var data4 = [];
 
       for (let i = 0; i < points.length; ++i) {
-        data.push(Math.round(Math.random() * 80 + 20));
-        xData.push(points[i].point); // 使用point名称作为X轴标签
+        data.push(points[i].status === true ? 85 : points[i].status === false ? 35 : null);
+        const status = points[i].status === true ? '正常' : points[i].status === false ? '异常' : '未知';
+        xData.push(points[i].point + ' · ' + status);
         data1.push(100);
         data3.push(0.01);
         data4.push(20);
@@ -97,6 +98,8 @@ export default {
         backgroundColor: 'transparent',
         tooltip: {
           trigger: 'item',
+          renderMode: 'richText',
+          formatter: item => xData[item.dataIndex],
           backgroundColor: 'rgba(0, 20, 40, 0.8)',
           borderColor: '#00f2ff',
             color: '#fff',

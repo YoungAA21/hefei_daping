@@ -1,5 +1,5 @@
 import {createRouter, createWebHashHistory} from 'vue-router'
-import { isDemoMode, enableDemo } from '../api/demoData';
+import { getToken } from '../api/authSession';
 
 const routerHistory = createWebHashHistory();
 const router = createRouter({
@@ -31,6 +31,13 @@ const router = createRouter({
             component: () => import('../view/detail.vue')
         },
         {
+            path: '/defect-statistics',
+            name: 'defect-statistics',
+            title: '缺陷统计详情',
+            meta: { requiresAuth: true },
+            component: () => import('../view/defectStatistics.vue')
+        },
+        {
             path: '/3DModel',
             name: '3DModel',
             title: '3D产线',
@@ -41,9 +48,7 @@ const router = createRouter({
 })
 
 router.beforeEach((to, from, next) => {
-    if (to.path === '/' && to.query.demo === '1') enableDemo();
-    if (isDemoMode() && ['/', '/detail', '/3DModel'].includes(to.path)) { next(); return; }
-    const token = localStorage.getItem('token') || localStorage.getItem('access_token')
+    const token = getToken()
 
     if (to.meta.requiresAuth && !token) {
         next('/login')

@@ -65,7 +65,6 @@
           <span>{{ loading ? '登录中...' : '进入系统' }}</span>
         </button>
       </form>
-      <router-link class="demo-entry" to="/?demo=1">进入演示 · 无需连接服务器</router-link>
 
       <div class="switch-line">
         <span>还没有账号？</span>
@@ -78,6 +77,7 @@
 <script>
 import { ElMessage } from 'element-plus'
 import { login } from '@/api/api/Auth'
+import { setToken } from '@/api/authSession'
 
 export default {
   data() {
@@ -108,9 +108,7 @@ export default {
         const userInfo = res.data || {}
 
         if (res.status === 200 && userInfo.token) {
-          localStorage.setItem('token', userInfo.token)
-          localStorage.setItem('access_token', userInfo.token)
-          localStorage.setItem('user_info', JSON.stringify(userInfo))
+          setToken(userInfo.token)
           ElMessage.success(res.message || '登录成功')
           this.$router.replace('/')
         } else {
@@ -496,5 +494,4 @@ export default {
 </style>
 
 <style scoped>
-.demo-entry { display: block; margin-top: 18PX; padding: 10PX; text-align: center; border: 1PX solid #65d5ff55; border-radius: 4PX; color: #8fe7ff; font-size: 13PX; text-decoration: none; background: #12344a66; }
 </style>

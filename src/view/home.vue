@@ -18,9 +18,9 @@
     <div class="home">
       <FactoryScene :machines="machineRows.flat()" @select="showPop" />
     </div>
-      <lineDefectInsights @statistics-change="updateShiftStatistics" />
+      <lineDefectInsights :total-production="totalProduction" @statistics-change="updateShiftStatistics" />
     <div class="data">
-      <productionInsights :line-data="list" :score-rows="shiftScoreRows" :score-context="shiftScoreContext" />
+      <productionInsights :rows="productionRows" :total-production="totalProduction" :score-rows="shiftScoreRows" :score-context="shiftScoreContext" />
     </div>
     </div>
     <pop ref="pop" :lineData="currentMachineData" @close="onPopClose"></pop>
@@ -30,10 +30,11 @@
 <script>
 import {getlineInfo} from "@/api/api/LargeScreenData.js";
 import { logout } from "@/api/api/Auth.js";
-import { isDemoMode, exitDemo } from '@/api/demoData';
+import { getToken, clearAuth } from "@/api/authSession";
 import { ElMessage } from 'element-plus'
 import top from "./components/top/index.vue";
 import productionInsights from "./components/productionInsights/index.vue";
+import { normalizeMetrics } from "./components/productionInsights/lineMetrics";
 import lineDefectInsights from "./components/lineDefectInsights/index.vue";
 import FactoryScene from "./components/factoryScene/index.vue";
 import pop from "@/components/pop/index.vue";
@@ -84,6 +85,15 @@ export default {
     pop,
     overData
   },
+  computed: {
+    productionRows() {
+      return normalizeMetrics(this.list);
+    },
+    totalProduction() {
+      const rows = this.productionRows.filter(row => row.production !== null);
+      return rows.length ? rows.reduce((total, row) => total + row.production, 0) : null;
+    }
+  },
   beforeDestroy() {
     this.clearDataInterval();
   },
@@ -122,15 +132,10 @@ export default {
 
       // 查找匹配的产线数据
       const machineData = this.list.find(item => this.normalizeLine(item.line) === machine.des);
-      if (!machineData) {
-        this.closePop();
-        ElMessage.warning(this.list.length ? `${machine.name}暂无数据，暂时无法查看详情` : '尚未获取到产线数据，请检查后端连接后重试');
-        return;
-      }
 
       // 更新当前选中的机器和数据
       this.currentMachine = machine;
-      this.currentMachineData = machineData; // 存储实时数据
+      this.currentMachineData = machineData ?? { line: machine.des };
 
       // 获取位置信息
       const machineElement = event?.currentTarget;
@@ -163,18 +168,8 @@ export default {
       this.isLineDataLoading = true;
 
       try {
-        const data = {};
-        const res = await getlineInfo(data);
-        const lineList = Array.isArray(res?.data) ? res.data : [];
-
-        // 统一格式化数据
-        const formattedData = lineList.map(item => ({
-          ...item,
-          line: this.normalizeLine(item.line)
-        }));
-
-        // 每轮请求都替换为新数组引用，确保底部图表跟随接口轮询刷新。
-        this.list = formattedData;
+        const { data } = await getlineInfo();
+        this.list = data;
         this.updateMachineStatus();
       } catch (error) {
         console.error('获取产线数据失败:', error);
@@ -183,8 +178,7 @@ export default {
       }
     },
     async handleLogout() {
-      if (isDemoMode()) { exitDemo(); return; }
-      const token = localStorage.getItem('token') || localStorage.getItem('access_token');
+      const token = getToken();
 
       try {
         if (token) {
@@ -194,9 +188,7 @@ export default {
       } catch (error) {
         ElMessage.warning(error?.response?.data?.message || '退出接口调用失败，已清除本地登录状态');
       } finally {
-        localStorage.removeItem('token');
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('user_info');
+        clearAuth();
         this.$router.replace('/login');
       }
     },
@@ -231,7 +223,7 @@ export default {
 
           // 如果当前显示的pop对应这个机器，更新pop数据
           if (this.currentMachine && this.currentMachine.des === machine.des) {
-            this.currentMachineData = machineData;
+            this.currentMachineData = machineData ?? { line: machine.des };
           }
         });
       });

@@ -13,8 +13,8 @@
             <aside class="analysis-column">
               <div class="section-label"><span>01 / 产线概览</span></div>
               <div class="line-id"><span>当前产线</span><strong>{{ currentLineName || '—' }}<small>LINE</small></strong></div>
-              <div class="metric"><span>累计产量 <small>件</small></span><strong>{{ number(lineProduction) }}</strong><div class="metric-rule"></div></div>
-              <div class="metric amber"><span>累计剔除 <small>件</small></span><strong>{{ number(lineRejectCount) }}</strong><div class="metric-rule"></div></div>
+              <div class="metric"><span>累计产量 <small>包</small></span><strong>{{ number(lineProduction) }}</strong><div class="metric-rule"></div></div>
+              <div class="metric amber"><span>累计剔除 <small>包</small></span><strong>{{ number(lineRejectCount) }}</strong><div class="metric-rule"></div></div>
               <div class="ng-rate"><span>累计 NG 率</span><strong>{{ ngRateText }}</strong></div>
               <div class="distribution-heading">本页缺陷分布 <span>{{ distribution.length }} 类</span></div>
               <div class="distribution-ring"><div class="ring-orbit"></div><div class="ring-fill" :style="ringStyle"></div><div class="ring-center"><strong>{{ images.length }}</strong><span>本页图片</span></div></div>
@@ -107,15 +107,15 @@ export default {
       return this.normalizeLine(this.lineData?.line || this.selectedImage?.line || '');
     },
     lineProduction() {
-      return this.lineData?.production ?? 0;
+      return this.lineData?.production ?? null;
     },
     lineRejectCount() {
-      return this.lineData?.rejectionrate ?? 0;
+      return this.lineData?.rejectionrate ?? null;
     },
     ngRateText() {
       const production = Number(this.lineProduction) || 0;
-      const rejectCount = Number(this.lineRejectCount) || 0;
-      if (!production || rejectCount < 0 || rejectCount > production) return '—';
+      const rejectCount = this.lineRejectCount;
+      if (!production || rejectCount === null || rejectCount < 0 || rejectCount > production) return '—';
       return `${((rejectCount / production) * 100).toFixed(3)}%`;
     }
   },

@@ -32,7 +32,10 @@ export default defineConfig(({ mode }) => {
             configurePreviewServer: logTarget
         }],
         server: { proxy },
-        preview: { proxy },
+        preview: {
+            proxy,
+            headers: { 'Cache-Control': 'no-store' }
+        },
         resolve: {
             alias: { '@': resolve(projectRoot, 'src') }
         }

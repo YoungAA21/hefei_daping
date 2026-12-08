@@ -1,3 +1,6 @@
 # 可选的本机环境覆盖配置，不提交到仓库。
 .env.local
 .env.*.local
+
+# Windows hosted deployment build slots.
+/.dashboard-runtime/

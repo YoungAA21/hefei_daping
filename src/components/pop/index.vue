@@ -1,6 +1,6 @@
 <template>
   <div>
-    <div class="popWin" v-if="show">
+    <div class="popWin" :class="{ 'line-pop': !pointKey }" v-if="show">
       <div class="popWinMain" ref="popWinMain">
         <div class="pop-grid"></div>
         <div class="pop-sweep"></div>
@@ -9,81 +9,110 @@
         <div class="headTitle" v-if="showInner && lineData">
           <div class="title-pulse"></div>
           <div>
-            <span>{{ pointName === '' ? 'LINE STATUS' : 'POINT STATUS' }}</span>
-            <p>{{pointName===''?"高"+(lineData.length!==0? lineData.line.substring(3, 4):'') +"产线":pointName}}</p>
+            <span>{{ !pointKey ? 'LINE STATUS' : 'POINT STATUS' }}</span>
+            <p>{{ selectedPoint?.point || title }}</p>
           </div>
         </div>
         <!-- 产线数据内容 -->
         <div class="popContent" v-if="showInner && lineData">
+          <div class="status-column">
           <div class="data-section">
             <div class="data-item">
-              <span class="data-label">产量:</span>
-              <span class="data-value production">{{ lineData.production }}</span>
+              <span class="data-label">产量{{ !pointKey && lineData.metricCollector ? " · " + lineData.metricCollector : "" }}</span>
+              <span class="data-value production">{{ metricData?.production ?? '—' }}</span>
             </div>
             <div class="data-item">
               <span class="data-label">剔除数:</span>
-              <span class="data-value rejection">{{ lineData.rejectionrate }}</span>
+              <span class="data-value rejection">{{ metricData?.rejectionrate ?? '—' }}</span>
             </div>
           </div>
 
           <div class="points-section">
             <h3>检测点状态</h3>
+            <p v-if="collectorError" class="points-empty" role="status">{{ collectorError }} · 当前显示列表快照</p>
+            <p v-if="!filteredPoints.length" class="points-empty">暂无检测点数据</p>
             <div class="points-list">
               <div
                   v-for="point in filteredPoints"
-                  :key="point.point"
+                  :key="point.key || point.point"
                   class="point-item"
-                  :class="point.status ? 'status-true' : 'status-false'"
+                  :class="point.status === true ? 'status-true' : point.status === false ? 'status-false' : 'status-unknown'"
               >
                 <div class="point-indicator"></div>
                 <span class="point-name">{{ point.point }}</span>
-                <span class="point-status">{{ point.status ? '正常' : '异常' }}</span>
+                <span class="point-status">{{ point.stationID == null ? (point.status === true ? '正常' : point.status === false ? '异常' : '未知') : point.swStatus === false ? '软件关闭' : point.runStatus === false ? '未运行' : point.status === true ? '运行中' : '未知' }}</span>
+                <small v-if="point.stationID != null" class="station-info">品牌 {{ point.brand || '—' }} · 检测 {{ point.checkCount ?? '—' }} · 缺陷 {{ point.checkNG ?? '—' }} · 剔除 {{ point.removeStatus === true ? '开启' : point.removeStatus === false ? '关闭' : '未知' }} · 更新 {{ point.date || '—' }}</small>
+                <small v-for="station in point.stations || []" :key="station.key" class="station-info">
+                  {{ station.stationID == null ? '工位未编号' : '工位 ' + station.stationID }} ·
+                  {{ station.swStatus === false ? '软件关闭' : station.runStatus === false ? '未运行' : station.swStatus === true && station.runStatus === true ? '运行中' : '状态未知' }} ·
+                  品牌 {{ station.brand || '—' }} · 检测 {{ station.checkCount ?? '—' }} · 缺陷 {{ station.checkNG ?? '—' }} ·
+                  剔除 {{ station.removeStatus === true ? '开启' : station.removeStatus === false ? '关闭' : '未知' }} ·
+                  运行时长 {{ station.runTime ?? '—' }} · 采集时间 {{ station.date?.replace('T', ' ') ?? '—' }}
+                </small>
               </div>
             </div>
           </div>
 
           <!-- 添加查看详情按钮 -->
           <div class="detail-button-section">
-            <button class="detail-button" @click="goToDetail">
-              {{pointName===''? '查看详情':'查看缺陷图片'}}
+            <button v-if="pointKey || lineData.line" class="detail-button" :disabled="Boolean(pointKey && !imagePointName)" @click="goToDetail">
+              {{ !pointKey ? '查看详情' : '查看缺陷图片' }}
             </button>
           </div>
+          </div>
+          <DetailShiftStatistics v-if="!pointKey" :line="lineData.line" class="line-statistics" />
         </div>
         <div class="popClose" ref="popClose" @click="getHide">×</div>
       </div>
     </div>
     <ng-image-viewer
         ref="ngImageViewer"
-        :line-data="lineData"
-        :point-name="pointName"
+        :line-data="imageLineData"
+        :point-name="imagePointName"
     />
   </div>
 </template>
 
 <script>
+import { getLineCollector } from "@/api/api/LargeScreenData.js";
 import gsap from 'gsap'
 import NgImageViewer from "@/components/NgImage/NgImageViewer.vue";
+import DetailShiftStatistics from "@/view/components/detailInsights/DetailShiftStatistics.vue";
 
 export default { 
-  components: { NgImageViewer },
+  components: { NgImageViewer, DetailShiftStatistics },
   props: {
     lineData: {
       type: Object,
       default: () => ({})
     },
-    pointName: {
+    pointKey: {
       type: String,
       default: ''
     }
   },
   computed: {
+    selectedPoint() {
+      if (!this.pointKey) return null;
+      const point = this.lineData?.points?.find(point => (point.key || point.point) === this.pointKey);
+      return this.collectorSnapshot?.source === point && this.collectorSnapshot?.key === this.pointKey
+        ? this.collectorSnapshot.data : point;
+    },
+    imagePointName() {
+      const point = this.selectedPoint;
+      if (!point) return '';
+      return 'pcName' in point ? point.pcName || '' : point.point;
+    },
+    metricData() {
+      const point = this.selectedPoint;
+      return !this.pointKey || (point && !point.apiLine) ? this.lineData : point;
+    },
+    imageLineData() {
+      return { line: this.lineData?.line, production: this.metricData?.production, rejectionrate: this.metricData?.rejectionrate };
+    },
     filteredPoints() {
-      if (!this.pointName) {
-        return this.lineData?.points || [];
-      }
-      return (this.lineData?.points || []).filter(point =>
-          point.point === this.pointName
-      );
+      if (!this.pointKey) return this.lineData?.points || [];
+      return this.selectedPoint ? [this.selectedPoint] : [];
     }
   },
   data() {
@@ -95,25 +124,34 @@ export default {
       position: { top: 0, left: 0 },
       isAnimating: false,
       animationVersion: 0,
-    }
-  },
-  watch: {
-    // 监听lineData的变化，实时更新pop内容
-    lineData: {
-      handler(newData) {
-        if (newData && this.show) {
-          // 数据更新时，可以在这里添加一些视觉反馈
-        }
-      },
-      deep: true,
-      immediate: true
+      collectorSnapshot: null,
+      collectorController: null,
+      collectorError: '',
     }
   },
   beforeUnmount() {
     this.animationVersion++;
+    this.collectorController?.abort();
     if (this.$refs.popWinMain) gsap.killTweensOf(this.$refs.popWinMain);
   },
   methods: {
+    async refreshCollector() {
+      this.collectorController?.abort();
+      this.collectorSnapshot = null;
+      this.collectorError = '';
+      const source = this.selectedPoint;
+      if (!source?.apiLine || !source.pcName) return;
+      const controller = new AbortController();
+      this.collectorController = controller;
+      try {
+        const data = await getLineCollector(source.apiLine, source.pcName, controller.signal);
+        if (!controller.signal.aborted) this.collectorSnapshot = { source, key: source.key, data };
+      } catch (error) {
+        if (!controller.signal.aborted) this.collectorError = error.message;
+      } finally {
+        if (this.collectorController === controller) this.collectorController = null;
+      }
+    },
     getSafePosition(position = { top: 0, left: 0 }) {
       const margin = 16;
       const panelWidth = 285;
@@ -139,10 +177,11 @@ export default {
       await this.$nextTick();
       const panel = this.$refs.popWinMain;
       if (version !== this.animationVersion || !panel) return;
+      this.refreshCollector();
       gsap.set(panel, { height: '0px', opacity: 0, scale: 0.92, rotationX: -8 });
       return new Promise(resolve => {
         gsap.to(panel, {
-          duration: 0.55, height: '40vh', opacity: 1, scale: 1, rotationX: 0,
+          duration: 0.55, height: this.pointKey ? '40vh' : Math.min(520, window.innerHeight - 32), opacity: 1, scale: 1, rotationX: 0,
           ease: 'power3.out',
           onInterrupt: resolve,
           onComplete: () => {
@@ -156,6 +195,7 @@ export default {
       });
     },
     getHide() {
+      this.collectorController?.abort();
       const version = ++this.animationVersion;
       const panel = this.$refs.popWinMain;
       this.showInner = false;
@@ -185,21 +225,16 @@ export default {
     },
     // 跳转到详情页面
     goToDetail() {
-      console.log('当前监测点:', this.pointName);
-
-      if (!this.pointName) {
+      if (!this.pointKey) {
         // 点击产线本身，跳转到详情页
         if (this.lineData) {
           this.getHide();
           this.$router.push({
             name: 'detail',
-            query: {
-              lineData: JSON.stringify(this.lineData),
-              filteredPoints: JSON.stringify(this.filteredPoints)
-            }
+            query: { line: this.lineData.line }
           });
         }
-      } else {
+      } else if (this.imagePointName) {
         this.$refs.ngImageViewer?.open();
       }
     }
@@ -253,6 +288,44 @@ export default {
       0 24px 68px rgba(0, 0, 0, 0.48),
       0 0 34px rgba(0, 194, 255, 0.22),
       inset 0 0 30px rgba(0, 194, 255, 0.08);
+}
+
+.line-pop {
+  inset: 0;
+  align-items: center;
+  justify-content: center;
+}
+
+.line-pop .popWinMain {
+  display: flex;
+  flex-direction: column;
+  top: 0;
+  left: 0;
+  width: min(920PX, calc(100vw - 32PX));
+  max-width: none;
+  max-height: calc(100vh - 32PX);
+}
+
+.line-pop .headTitle { flex-shrink: 0; }
+.line-pop .popContent {
+  display: grid;
+  grid-template-columns: minmax(205PX, 1fr) minmax(0, 2.5fr);
+  gap: 16PX;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.line-pop .status-column { min-width: 0; }
+.line-pop .line-statistics { min-height: 280PX; }
+.line-pop .line-statistics :deep(.controls) { flex-wrap: wrap; padding: 4PX 0; }
+.points-empty { color: #8aa9be; font-size: 12PX; }
+.point-item { flex-wrap: wrap; }
+.station-info { flex-basis: 100%; color: #9ebbcf; font-size: 11PX; line-height: 1.5; overflow-wrap: anywhere; }
+.detail-button:disabled { opacity: .6; cursor: default; }
+
+@media (max-width: 720PX) {
+  .line-pop .popContent { grid-template-columns: minmax(0, 1fr); }
+  .line-pop .line-statistics { grid-row: 1; }
 }
 
 .pop-grid {

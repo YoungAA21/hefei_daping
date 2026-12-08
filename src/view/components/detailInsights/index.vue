@@ -8,18 +8,18 @@
           <div class="gauge-label"><span>机台评分</span><span v-if="score.insufficient" class="score-condition">暂时未达到评分条件</span><strong v-else>{{ scoreLabel }}<small v-if="score.value !== null">分</small></strong><em>SCORE</em></div>
         </div>
         <div class="totals">
-          <div><span>累计产量</span><strong>{{ formatNumber(production) }}<small>件</small></strong></div>
-          <div class="amber"><span>累计剔除</span><strong>{{ formatNumber(rejected) }}<small>件</small></strong></div>
+          <div><span>累计产量</span><strong>{{ formatNumber(production) }}<small>包</small></strong></div>
+          <div class="amber"><span>累计剔除</span><strong>{{ formatNumber(rejected) }}<small>包</small></strong></div>
           <div><span>剔除率</span><b>{{ quality === null ? '—' : (100 - quality).toFixed(2) + '%' }}</b></div>
         </div>
       </div>
-      <footer><span><i></i>{{ lineName }}</span><span>班次产量 ≥ 1000 后评分</span></footer>
+      <footer><span><i></i>{{ lineName }}{{ line?.metricCollector ? " · " + line.metricCollector : "" }}</span><span>班次产量 ≥ 1000 后评分</span></footer>
     </article>
     <article class="panel point-panel">
       <header><span class="index">02</span><h2>检测点运行状态</h2><span class="tag">POINTS</span></header>
       <div class="point-summary"><span>正常 <b>{{ normalCount }}</b><em>/ {{ points.length }} 点</em></span><span :class="{ amber: faultCount }">异常 {{ faultCount }}<em v-if="unknownCount"> · 未知 {{ unknownCount }}</em></span></div>
       <div v-if="points.length" class="point-grid">
-        <div v-for="(point, index) in points" :key="`${point.point}-${index}`" class="point-cell" :class="point.status === true ? 'normal' : point.status === false ? 'fault' : 'unknown'" :title="`${point.point}：${pointStatus(point)}`">
+        <div v-for="(point, index) in points" :key="point.key || point.point" class="point-cell" :class="point.status === true ? 'normal' : point.status === false ? 'fault' : 'unknown'" :title="`${point.point}：${pointStatus(point)}`">
           <span class="point-number">{{ String(index + 1).padStart(2, '0') }}</span>
           <div><strong>{{ point.point || '未命名检测点' }}</strong><span><i></i>{{ pointStatus(point) }}</span></div>
           <span class="signal"><i></i><i></i><i></i><i></i></span>
@@ -50,7 +50,12 @@ const points = computed(() => Array.isArray(line.value?.points) ? line.value.poi
 const normalCount = computed(() => points.value.filter(point => point.status === true).length);
 const faultCount = computed(() => points.value.filter(point => point.status === false).length);
 const unknownCount = computed(() => points.value.length - normalCount.value - faultCount.value);
-const pointStatus = point => point.status === true ? '运行正常' : point.status === false ? '检测异常' : '状态未知';
+const pointStatus = point => {
+  if (point.stationID == null) return point.status === true ? '运行正常' : point.status === false ? '检测异常' : '状态未知';
+  if (point.swStatus === false) return '软件关闭';
+  if (point.runStatus === false) return '未运行';
+  return point.status === true ? '运行中' : '状态未知';
+};
 </script>
 
 <style scoped lang="scss">

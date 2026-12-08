@@ -20,16 +20,7 @@ export default {
     }
   },
   components: {echarts},
-  mounted() {
 
-    this.dataInterval = setInterval(this.getData, 120000); // Every 30 seconds
-  },
-  beforeDestroy() {
-    clearInterval(this.dataInterval); // Clear the interval when the component is destroyed
-  },
-  methods: {
-
-  },
 }
 </script>
 

@@ -46,24 +46,14 @@
           <div class="scale-label">水平旋转</div>
         </div>
 
-        <!-- 悬浮气泡 -->
-        <div class="bubble bubble-1" :class="{ 'bubble-active': activeBubble === 1 }" @click="showPop(receivedLineData.points[0].point)">
+        <div v-for="(point, index) in currentLineData?.points || []"
+             :key="point.key || point.point"
+             class="bubble"
+             :class="['bubble-' + (index + 1), { 'bubble-active': currentPoint === (point.key || point.point) }]"
+             :style="bubblePosition(index)"
+             @click="showPop(point, $event)">
           <div class="bubble-content">
-            <div class="bubble-icon">{{ receivedLineData.points[0].point }}</div>
-            <div class="bubble-icon">检测</div>
-          </div>
-        </div>
-
-        <div class="bubble bubble-2" :class="{ 'bubble-active': activeBubble === 2 }" @click="showPop(receivedLineData.points[1].point)">
-          <div class="bubble-content">
-            <div class="bubble-icon">{{ receivedLineData.points[1].point }}</div>
-            <div class="bubble-icon">检测</div>
-          </div>
-        </div>
-
-        <div class="bubble bubble-3" :class="{ 'bubble-active': activeBubble === 3 }" @click="showPop(receivedLineData.points[2].point)">
-          <div class="bubble-content">
-            <div class="bubble-icon">{{ receivedLineData.points[2].point }}</div>
+            <div class="bubble-icon">{{ point.point }}</div>
             <div class="bubble-icon">检测</div>
           </div>
         </div>
@@ -71,7 +61,7 @@
     </div>
     <div class="data">
       <div class="item1">
-        <item icon="icon-wenshidu" name="产线状态监测" :duration="0.5" :delay="0.5">
+        <item icon="icon-wenshidu" :name="currentLineData?.metricCollector ? '合格率 · ' + currentLineData.metricCollector : '产线合格率'" :duration="0.5" :delay="0.5">
           <item4 :lineData="filteredList"></item4>
         </item>
       </div>
@@ -86,11 +76,12 @@
         </items>
       </div>
     </div>
-    <pop ref="pop" :lineData="receivedLineData" :point-name="currentPoint"></pop>
+    <pop ref="pop" :lineData="currentLineData" :point-key="currentPoint" @close="currentPoint = ''"></pop>
   </div>
 </template>
 
 <script>
+import { lineKey } from "@/api/lineInfoData.js";
 import {getlineInfo} from "@/api/api/LargeScreenData.js";
 import top from "./components/top/index.vue";
 import item from "./components/item/index.vue";
@@ -103,16 +94,15 @@ import pop from "@/components/pop/index.vue";
 export default {
   data() {
     return {
-      list: [],
       filteredList: [],
       currentLineData: null,
       highlightTimer: null,
       dataInterval: null,
       currentPop: null,
       currentMachhine: null,
-      currentPoint: null,
-      receivedLineData: null,
-      activeBubble: null,
+      currentPoint: '',
+      routeLine: '',
+      isLineDataLoading: false,
 
       // Three.js相关
       threeInitialized: false,
@@ -143,7 +133,10 @@ export default {
     item5,
     item6,
   },
-  beforeDestroy() {
+  beforeUnmount() {
+    this.threeInitialized = false;
+    window.removeEventListener('resize', this.resizeModel);
+    this.threeRenderer?.dispose();
     // 清除所有定时器
     if (this.highlightTimer) {
       clearInterval(this.highlightTimer);
@@ -176,71 +169,48 @@ export default {
     }
   },
   created() {
-    this.getRouteData();
+    this.routeLine = lineKey(this.$route.query.line);
+    if (!this.routeLine && typeof this.$route.query.lineData === 'string') {
+      try {
+        this.routeLine = lineKey(JSON.parse(this.$route.query.lineData)?.line);
+      } catch (error) {
+        console.error('解析产线数据失败:', error);
+      }
+    }
   },
   methods: {
     // 返回首页
     goBack() {
       this.$router.push('/');
     },
-    getRouteData() {
-      if (this.$route.query.lineData) {
-        try {
-          const lineData = JSON.parse(this.$route.query.lineData);
-          this.receivedLineData = lineData;
-
-          if (lineData.line) {
-            const lineNumber = lineData.line.replace('gao', '');
-            this.currentLineData = {
-              ...line,
-              lineName: `高${lineNumber}产线`
-            };
-          }
-        } catch (error) {
-          console.error('解析产线数据失败:', error);
-        }
-      }
-    },
-    filterLineData(allData) {
-      if (!this.receivedLineData || !this.receivedLineData.line) {
-        return [];
-      }
-
-      const targetLine = this.receivedLineData.line;
-      const filtered = allData.filter(item => item.line === targetLine);
-      return filtered;
-    },
-
     async getLineData() {
+      if (!this.routeLine || this.isLineDataLoading) return;
+      this.isLineDataLoading = true;
       try {
-        const data = {};
-        const res = await getlineInfo(data);
-        const formattedData = res.data.map(item => {
-          if (item.line && item.line.startsWith('高')) {
-            const lineNumber = item.line.replace('高', '');
-            return {
-              ...item,
-              line: `gao${lineNumber}`
-            };
-          }
-          return item;
-        });
-
-        if (JSON.stringify(this.list) !== JSON.stringify(formattedData)) {
-          this.list = formattedData;
-          this.filteredList = this.filterLineData(formattedData);
-        }
+        const { data } = await getlineInfo();
+        this.filteredList = data.filter(item => item.line === this.routeLine);
+        this.currentLineData = this.filteredList[0] ?? { line: this.routeLine };
       } catch (error) {
         console.error('获取产线数据失败:', error);
+      } finally {
+        this.isLineDataLoading = false;
       }
     },
 
-    async showPop(pointName) {
-      this.currentPoint = pointName;
-      const machineElement = event.currentTarget;
-      const rect = machineElement.getBoundingClientRect();
+    bubblePosition(index) {
+      const count = this.currentLineData.points.length;
+      if (count <= 3) return {};
+      return {
+        top: (20 + 65 * Math.floor(index / 4) / Math.max(1, Math.ceil(count / 4) - 1)) + '%',
+        left: (12 + 22 * (index % 4)) + '%'
+      };
+    },
+
+    showPop(point, event) {
+      this.currentPoint = point.key || point.point;
+      const rect = event.currentTarget.getBoundingClientRect();
       this.$refs.pop.getShow({
-        title: this.receivedLineData.line,
+        title: this.routeLine,
         position: {
           top: rect.top + window.scrollY + rect.height / 2 - 80,
           left: rect.right + window.scrollX + 50
@@ -295,6 +265,7 @@ export default {
 
         const container = this.$refs.modelContainer;
         const canvas = this.$refs.threeCanvas;
+        if (!container || !canvas) return;
 
         // 1. 创建场景 - 设置为透明背景
         const scene = new THREE.Scene();
@@ -365,13 +336,12 @@ export default {
         animate();
 
         // 窗口大小变化处理
-        window.addEventListener('resize', () => {
-          if (this.threeInitialized) {
-            camera.aspect = container.clientWidth / container.clientHeight;
-            camera.updateProjectionMatrix();
-            renderer.setSize(container.clientWidth, container.clientHeight);
-          }
-        });
+        this.resizeModel = () => {
+          camera.aspect = container.clientWidth / container.clientHeight;
+          camera.updateProjectionMatrix();
+          renderer.setSize(container.clientWidth, container.clientHeight);
+        };
+        window.addEventListener('resize', this.resizeModel);
 
         console.log('Three.js 初始化成功 - 透明背景');
 

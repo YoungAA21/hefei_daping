@@ -6,7 +6,6 @@
 
 <script>
 import iTable from './iTable.vue'
-import {getlineInfo} from "@/api/api/LargeScreenData.js";
 
 export default {
   props: {
@@ -22,15 +21,19 @@ export default {
     }
   },
   components: {iTable},
-  async mounted() {
-    await this.getLineData();
-    // 启动5秒定时请求
-    this.dataInterval = setInterval(this.getLineData, 5000);
-  },
-  beforeDestroy() {
-    // 组件销毁时清除定时器
-    if (this.dataInterval) {
-      clearInterval(this.dataInterval);
+  watch: {
+    lineData: {
+      immediate: true,
+      handler([line]) {
+        if (!line) return;
+        this.filteredList = [...this.filteredList, {
+          line: line.line,
+          metricCollector: line.metricCollector,
+          production: line.production,
+          rejectionrate: line.rejectionrate,
+          getTime: this.getCurrentTime()
+        }].slice(-10);
+      }
     }
   },
   methods: {
@@ -46,50 +49,6 @@ export default {
       return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
     },
 
-    async getLineData() {
-      try {
-        const data = {};
-        const res = await getlineInfo(data);
-
-        if (!this.lineData[0] || !this.lineData[0].line) {
-          return;
-        }
-
-        const targetLine = this.lineData[0].line;
-
-        const lineData = res.data.find(item => {
-          let lineName = item.line;
-          if (lineName && lineName.startsWith('高')) {
-            const lineNumber = lineName.replace('高', '');
-            lineName = `gao${lineNumber}`;
-          }
-          return lineName === targetLine;
-        });
-
-        if (lineData) {
-          const dataWithTime = {
-            ...lineData,
-            getTime: this.getCurrentTime()
-          };
-
-          // 改为将新数据添加到数组末尾
-          this.filteredList.push(dataWithTime);
-
-          // 始终保持最多10条数据
-          if (this.filteredList.length > 10) {
-            this.filteredList = this.filteredList.slice(1); // 移除最旧的一条
-          }
-
-          // 按时间正序排序（最早的在最前面）
-          this.filteredList.sort((a, b) => {
-            return new Date(a.getTime) - new Date(b.getTime);
-          });
-        }
-
-      } catch (error) {
-        console.error('获取产线数据失败:', error);
-      }
-    }
   },
 }
 </script>

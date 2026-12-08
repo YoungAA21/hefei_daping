@@ -2,17 +2,17 @@
   <section class="production-insights" aria-label="产线实时数据分析">
     <article class="insight-panel output-panel">
       <header><span class="panel-index">01</span><h2>产线产量分布</h2><span class="panel-tag">PRODUCTION</span></header>
-      <div class="metric-summary"><div><span>当前总产量</span><strong>{{ formatNumber(totalProduction) }}</strong><small>件</small></div><span class="summary-note">{{ connected }}/9 产线接入</span></div>
+      <div class="metric-summary"><div><span>当前总产量</span><strong>{{ formatNumber(totalProduction) }}</strong><small>包</small></div><span class="summary-note">{{ connected }}/9 产线接入</span></div>
       <div class="plot"><MetricChart :rows="rows" /></div>
-      <footer><span><i class="legend-dot"></i>各产线累计产量</span><span>单位：件</span></footer>
+      <footer><span><i class="legend-dot"></i>各产线取最大产量采集库</span><span>单位：包</span></footer>
     </article>
     <article class="insight-panel quality-panel">
       <header><span class="panel-index">02</span><h2>产线剔除与质量状态</h2><span class="panel-tag">QUALITY</span></header>
-      <div class="metric-summary merged-summary"><div><span>总剔除</span><strong>{{ formatNumber(totalRejected) }}</strong><small>件</small></div><div><span>综合合格率</span><b>{{ qualityLabel }}{{ quality === null ? '' : '%' }}</b></div></div>
+      <div class="metric-summary merged-summary"><div><span>缺陷烟包数量</span><strong>{{ formatNumber(totalRejected) }}</strong><small>包</small></div><div><span>综合合格率</span><b>{{ qualityLabel }}{{ quality === null ? '' : '%' }}</b></div></div>
       <div class="quality-content">
         <RejectionQualityChart :rows="rows" />
       </div>
-      <footer><span>剔除数 / 合格率 · 5 秒刷新</span><span>已接入 {{ connected }}/9 · 异常 {{ faults }}</span></footer>
+      <footer><span>剔除数与产量取自同一采集库</span><span>已接入 {{ connected }}/9 · 异常 {{ faults }}</span></footer>
     </article>
     <article class="insight-panel score-panel">
       <header><span class="panel-index">03</span><h2>产线评分仪表盘</h2><span class="panel-tag">SCORE</span></header>
@@ -28,14 +28,15 @@ import { computed } from 'vue';
 import MetricChart from './MetricChart.vue';
 import RejectionQualityChart from './RejectionQualityChart.vue';
 import ScoreGauges from '../lineDefectInsights/ScoreGauges.vue';
-import { normalizeMetrics, formatNumber } from './lineMetrics';
-const props = defineProps({ lineData: { type: Array, default: () => [] }, scoreRows: { type: Array, default: () => [] }, scoreContext: { type: String, default: '当前班次' } });
-const rows = computed(() => normalizeMetrics(props.lineData));
+import { formatNumber } from './lineMetrics';
+const props = defineProps({ rows: { type: Array, default: () => [] }, totalProduction: { type: Number, default: null }, scoreRows: { type: Array, default: () => [] }, scoreContext: { type: String, default: '当前班次' } });
+const rows = computed(() => props.rows);
 const connected = computed(() => rows.value.filter(row => row.state !== 'missing').length);
 const faults = computed(() => rows.value.filter(row => row.state === 'fault').length);
-const sum = key => { const values = rows.value.filter(row => row[key] !== null); return values.length ? values.reduce((total, row) => total + row[key], 0) : null; };
-const totalProduction = computed(() => sum('production'));
-const totalRejected = computed(() => sum('rejected'));
+const totalRejected = computed(() => {
+  const values = rows.value.filter(row => row.rejected !== null);
+  return values.length ? values.reduce((total, row) => total + row.rejected, 0) : null;
+});
 const quality = computed(() => {
   const valid = rows.value.filter(row => row.valid);
   const production = valid.reduce((total, row) => total + row.production, 0);
@@ -61,12 +62,13 @@ const qualityLabel = computed(() => quality.value === null ? '—' : quality.val
   &::after { content: ''; position: absolute; top: 0; right: 0; width: 38PX; height: 16PX; background: repeating-linear-gradient(130deg, transparent 0 4PX, #65d5ff22 4PX 6PX); pointer-events: none; }
 }
 header { display: flex; align-items: center; gap: 9PX; height: 38PX; flex-shrink: 0; border-bottom: 1PX solid #65d5ff1c; }
-h2 { margin: 0; font-size: clamp(12PX, .88vw, 18PX); letter-spacing: 1PX; font-weight: 500; white-space: nowrap; }
+h2 { margin: 0; font-size: clamp(15PX, 1.1vw, 22PX); letter-spacing: 1PX; font-weight: 700; white-space: nowrap; }
 .panel-index { color: var(--accent); font: 14PX DIN-Bold, monospace; opacity: .8; }
 .panel-tag { margin-left: auto; color: #5e839b; font: 9PX Arial, sans-serif; letter-spacing: 1.5PX; }
 .metric-summary { display: flex; align-items: center; justify-content: space-between; min-height: 42PX; gap: 8PX; }
 .metric-summary > div { display: flex; align-items: baseline; gap: 8PX; white-space: nowrap; }
 .metric-summary span, .metric-summary small { color: var(--muted); font-size: 10PX; }
+.metric-summary > div > span { color: #d7eaf5; font-size: clamp(13PX, 1vw, 20PX); font-weight: 700; line-height: 1.2; white-space: normal; }
 .metric-summary strong { font: clamp(20PX, 1.55vw, 32PX) DIN-Bold, monospace; color: var(--accent); text-shadow: 0 0 20PX #65d5ff30; }
 .summary-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plot { flex: 1; min-height: 0; }
@@ -114,7 +116,7 @@ footer { display: flex; align-items: center; justify-content: space-between; gap
   .production-insights { gap: 8PX; grid-template-columns: 1fr 1.5fr 1.15fr; }
   .merged-summary { gap: 3PX; } .merged-summary > div { gap: 3PX; }
   .output-panel .summary-note { display: none; }
-  .merged-summary span { font-size: 9PX; } .merged-summary strong { font-size: 18PX; }
+  .merged-summary strong { font-size: 18PX; }
   .cell-heading { font-size: 9PX; } .state-label { font-size: 8PX; }
   .quality-panel footer, .score-panel footer { font-size: 8PX; gap: 3PX; }
 }

@@ -14,9 +14,10 @@ export function normalizeMetrics(list = []) {
     const valid = production !== null && rejected !== null && rejected <= production;
     const quality = valid && production > 0 ? (1 - rejected / production) * 100 : null;
     const fault = source?.points?.some(point => point.status === false);
+    const unknown = source?.points?.some(point => point.status == null);
     return { number, name: `高${number}`, production, rejected, quality, valid,
-      state: !source ? 'missing' : fault ? 'fault' : 'normal',
-      status: !source ? '未接入' : fault ? '检测异常' : '已接入' };
+      state: !source ? 'missing' : fault ? 'fault' : unknown ? 'unknown' : 'normal',
+      status: !source ? '未接入' : fault ? '检测异常' : unknown ? '状态未知' : '已接入' };
   });
 }
 

@@ -8,13 +8,13 @@
       <div class="scroll-content">
         <div class="tableBody2" v-for="(item,index) in displayList" :key="index">
           <div class="tableBody2Item" :style="{width: head[0].flex}">
-            <span class="num">{{item.line}}</span>
+            <span class="num">{{ item.metricCollector || item.line }}</span>
           </div>
           <div class="tableBody2Item" :style="{width: head[1].flex}">
-            <span class="num">{{item.production}}</span>
+            <span class="num">{{ item.production ?? "—" }}</span>
           </div>
           <div class="tableBody2Item" :style="{width: head[2].flex}">
-            <span class="num">{{item.rejectionrate}}</span>
+            <span class="num">{{ item.rejectionrate ?? "—" }}</span>
           </div>
           <div class="tableBody2Item" :style="{width: head[3].flex}">
             <span class="num">{{item.getTime}}</span>
@@ -33,7 +33,7 @@ export default {
       type: Array,
       default() {
         return [{
-          title: '产线名称',
+          title: '采集库',
           flex: '25%'
         }, {
           title: '产量',

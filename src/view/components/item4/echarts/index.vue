@@ -31,7 +31,7 @@ export default {
   mounted() {
     this.initChart();
   },
-  beforeDestroy() {
+  beforeUnmount() {
     this.cleanup();
   },
   methods: {
@@ -56,15 +56,11 @@ export default {
 
     // 计算产线状态百分比
     calculatePercentage() {
-      if (!this.list || this.list.length === 0) {
-        return 0;
-      }
-      const lineData = this.list[0]; // 取第一条数据（当前产线）
-      const production = parseInt(lineData.production) || 0;
-      const rejectionrate = parseInt(lineData.rejectionrate) || 0;
-      if (production === 0) return 0;
-      // 计算百分比: (1 - 剔除率) * 100%
-      const percentage = (1 - rejectionrate / production) * 100;
+      const line = this.list?.[0];
+      const production = line?.production;
+      const rejected = line?.rejectionrate;
+      if (!(production > 0) || rejected == null || rejected < 0 || rejected > production) return null;
+      const percentage = (1 - rejected / production) * 100;
       return Math.round(Math.max(0, Math.min(100, percentage)));
     },
 
@@ -82,7 +78,8 @@ export default {
       // 基于准备好的dom，初始化echarts实例
       this.myChart = echarts.init(this.$refs.echarts);
       let angle = 0; //角度，用来做简单的动画效果的
-      let value = this.calculatePercentage();
+      const percentage = this.calculatePercentage();
+      const value = percentage ?? 0;
 
       // 清除之前的定时器
       if (this.timerId) {
@@ -92,7 +89,7 @@ export default {
       const option = {
 
         title: {
-          text: '{a|' + value + '}{c|%}',
+          text: percentage === null ? '{a|—}' : '{a|' + value + '}{c|%}',
           x: 'center',
           y: 'center',
           textStyle: {

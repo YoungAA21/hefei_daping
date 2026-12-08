@@ -9,7 +9,7 @@
       <div class="overview-content">
         <div class="overview-label">总产量</div>
         <div class="overview-value">1,258,743</div>
-        <div class="overview-unit">件</div>
+        <div class="overview-unit">包</div>
       </div>
       <div class="overview-glow"></div>
     </div>

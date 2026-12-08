@@ -15,38 +15,40 @@
       <div class="detail-platform"></div>
       <div class="machine">
         <div class="machine-frame"></div>
-        <img class="machine_img" :src="machineImg">
-
-        <!-- 动态生成悬浮气泡 - 支持最多6个 -->
-        <div
-            v-for="(point, index) in receivedPoints"
-            :key="index"
-            class="bubble"
-            :class="[
-              `bubble-${index + 1}`,
-              { 'bubble-active': activeBubble === index + 1 }
-            ]"
-            @click="showPop(point.point, $event)"
-            :style="getBubblePosition(index)"
-        >
-          <div class="bubble-content">
-            <div class="bubble-core"></div>
-            <div class="bubble-text">
-              <strong>{{ point.point }}</strong>
+        <div class="machine-illustration">
+          <img class="machine_img" :src="machineImg" alt="产线设备">
+          <button
+              v-for="marker in inspectionMarkers"
+              :key="marker.label"
+              type="button"
+              class="inspection-marker"
+              :class="[
+                'label-' + marker.labelPosition,
+                { 'is-active': marker.point && currentPoint === (marker.point.key || marker.point.point) }
+              ]"
+              :style="{ left: marker.left, top: marker.top }"
+              :disabled="!marker.point"
+              :title="marker.point ? marker.label : marker.label + '暂未接入'"
+              @click="showPop(marker.point, $event)"
+          >
+            <span class="marker-dot" aria-hidden="true"></span>
+            <span class="marker-label">
+              <strong>{{ marker.label.slice(0, -2) }}</strong>
               <span>检测</span>
-            </div>
-          </div>
+            </span>
+          </button>
         </div>
       </div>
     </div>
     <div class="data">
-      <detailInsights :line-data="filteredList" :line-id="receivedLineData?.line || currentLineData?.line" />
+      <detailInsights :line-data="filteredList" :line-id="routeLine" />
     </div>
-    <pop ref="pop" :lineData="currentLineData" :point-name="currentPoint"></pop>
+    <pop ref="pop" :lineData="currentLineData" :point-key="currentPoint" @close="currentPoint = ''"></pop>
   </div>
 </template>
 
 <script>
+import { lineKey } from "@/api/lineInfoData.js";
 import {getlineInfo} from "@/api/api/LargeScreenData.js";
 import top from "./components/top/index.vue";
 import detailInsights from "./components/detailInsights/index.vue";
@@ -54,22 +56,29 @@ import detailInsights from "./components/detailInsights/index.vue";
 import machineImg from "../assets/image/machine_detail.png";
 import pop from "@/components/pop/index.vue";
 
+// 坐标以设备原图为基准，包含图像的透明边缘。
+const inspectionLayout = [
+  { label: '条外观检测', left: '5%', top: '31.5%', labelPosition: 'left' },
+  { label: '盒透明检测', left: '74%', top: '67.5%', labelPosition: 'below' },
+  { label: '盒商标检测', left: '91.5%', top: '66%', labelPosition: 'below' },
+  { label: '烟包内部检测', left: '102.5%', top: '65.5%', labelPosition: 'below-right' }
+];
+
+const cartonLabelPattern = /^(?:(?:内道|内岛)?商标纸|盒商标)(?:检测)?$/;
+
 export default {
   data() {
     return {
-      list: [],
       filteredList: [],
       isLineDataLoading: false,
       highlightTimer: null,
       dataInterval: null,
       currentPop: null,
       currentMachhine: null,
-      currentPoint: null,
-      receivedLineData: null, // 存储从路由接收的初始数据
+      currentPoint: '',
+      routeLine: '',
       currentLineData: null,   // 存储实时更新的产线数据
       machineImg: machineImg,
-      activeBubble: null,
-      receivedPoints: [], // 接收的监测点数据
     }
   },
   components: {
@@ -86,27 +95,24 @@ export default {
     }
   },
   created() {
-    this.getRouteData();
+    this.routeLine = lineKey(this.$route.query.line);
+    if (!this.routeLine && typeof this.$route.query.lineData === 'string') {
+      try {
+        this.routeLine = lineKey(JSON.parse(this.$route.query.lineData)?.line);
+      } catch (error) {
+        console.error('解析产线数据失败:', error);
+      }
+    }
   },
-  watch: {
-    // 监听当前产线数据变化，确保pop组件获取最新数据
-    currentLineData: {
-      handler(newData) {
-        if (newData && this.$refs.pop && this.$refs.pop.show) {
-          // 如果pop正在显示，可以在这里触发pop更新
-          console.log('产线数据已更新:', newData);
-        }
-      },
-      deep: true
-    },
-
-    // 监听过滤后的列表数据
-    filteredList: {
-      handler(newList) {
-        if (newList.length > 0 && this.$refs.pop && this.$refs.pop.show) {
-        }
-      },
-      deep: true
+  computed: {
+    inspectionMarkers() {
+      const cartonLabelPoint = this.currentLineData?.points?.find(point =>
+        [point.pcName, point.point].some(name => cartonLabelPattern.test(name?.trim() ?? ''))
+      );
+      return inspectionLayout.map(marker => ({
+        ...marker,
+        point: marker.label === '盒商标检测' ? cartonLabelPoint : undefined
+      }));
     }
   },
   methods: {
@@ -115,96 +121,13 @@ export default {
       this.$router.push('/');
     },
 
-    getRouteData() {
-      // 从路由参数中获取传递的数据
-      if (this.$route.query.lineData) {
-        try {
-          const lineData = JSON.parse(this.$route.query.lineData);
-          this.receivedLineData = lineData;
-          this.filteredList = [lineData];
-          this.currentLineData = lineData; // 初始化当前产线数据
-
-          // 设置当前产线显示名称
-          if (lineData.line) {
-            const lineNumber = lineData.line.replace('gao', '');
-            this.currentLineData = {
-              ...lineData,
-              lineName: `高${lineNumber}产线`
-            };
-          }
-        } catch (error) {
-          console.error('解析产线数据失败:', error);
-        }
-      }
-
-      // 接收 filteredPoints 数据
-      if (this.$route.query.filteredPoints) {
-        try {
-          this.receivedPoints = JSON.parse(this.$route.query.filteredPoints);
-        } catch (error) {
-          console.error('解析监测点数据失败:', error);
-        }
-      }
-    },
-
-    // 根据索引计算气泡位置 - 支持6个气泡
-    getBubblePosition(index) {
-      const positions = [
-        { top: '25%', left: '20%' },   // 气泡1位置
-        { top: '45%', left: '35%' },   // 气泡2位置
-        { top: '65%', left: '50%' },   // 气泡3位置
-        { top: '25%', left: '65%' },   // 气泡4位置
-        { top: '45%', left: '80%' },   // 气泡5位置
-        { top: '65%', left: '15%' }    // 气泡6位置
-      ];
-
-      return positions[index] || positions[0];
-    },
-
-    // 过滤数据，只保留与路由传递的产线一致的数据
-    filterLineData(allData) {
-      if (!this.receivedLineData || !this.receivedLineData.line) {
-        return [];
-      }
-
-      const targetLine = this.receivedLineData.line;
-
-      // 过滤出与目标产线一致的数据
-      const filtered = allData.filter(item => item.line === targetLine);
-
-      // 更新当前产线数据
-      if (filtered.length > 0) {
-        this.currentLineData = filtered[0];
-
-        // 同时更新receivedPoints为最新的监测点数据
-        if (filtered[0].points) {
-          this.receivedPoints = filtered[0].points;
-        }
-      }
-
-      return filtered;
-    },
-
     async getLineData() {
-      if (this.isLineDataLoading) return;
+      if (!this.routeLine || this.isLineDataLoading) return;
       this.isLineDataLoading = true;
       try {
-        const data = {};
-        const res = await getlineInfo(data);
-        // 统一格式化数据
-        const formattedData = (Array.isArray(res?.data) ? res.data : []).map(item => {
-          if (item.line && item.line.startsWith('高')) {
-            const lineNumber = item.line.replace('高', '');
-            return {
-              ...item,
-              line: `gao${lineNumber}`
-            };
-          }
-          return item;
-        });
-
-        this.list = formattedData;
-        this.filteredList = this.filterLineData(formattedData);
+        const { data } = await getlineInfo();
+        this.filteredList = data.filter(item => item.line === this.routeLine);
+        this.currentLineData = this.filteredList[0] ?? { line: this.routeLine };
       } catch (error) {
         console.error('获取产线数据失败:', error);
       } finally {
@@ -213,8 +136,9 @@ export default {
     },
 
     // 点击产线显示pop
-    async showPop(pointName, event) {
-      this.currentPoint = pointName;
+    showPop(point, event) {
+      if (!point) return;
+      this.currentPoint = point.key || point.point;
       // 获取位置信息
       const machineElement = event?.currentTarget;
       if (!machineElement) return;
@@ -490,89 +414,62 @@ export default {
   box-shadow: inset 0 0 45px rgba(0, 194, 255, 0.06);
   mask-image: linear-gradient(to bottom, transparent 0%, #000 18%, #000 82%, transparent 100%);
 }
-.machine_img{
-  width: 70vw;
-  height: min(58vh, 100%);
-  object-fit: contain;
+.machine-illustration {
   position: relative;
-  z-index: 1;
+  width: 70vw;
+}
+
+.machine_img {
+  display: block;
+  width: 100%;
+  height: auto;
   filter: drop-shadow(0 24px 34px rgba(0, 0, 0, 0.45)) drop-shadow(0 0 28px rgba(101, 213, 255, 0.18));
   animation: machineBreathe 4.8s ease-in-out infinite;
 }
 
-.bubble {
+.inspection-marker {
   position: absolute;
-  width: 150px;
-  height: 58px;
+  display: grid;
+  place-items: center;
+  width: 58px;
+  aspect-ratio: 1;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
   cursor: pointer;
-  transition: all 0.3s ease;
-  z-index: 10;
-  animation: float 3.6s ease-in-out infinite;
+  z-index: 2;
 
-  &::before {
-    content: '';
-    position: absolute;
-    width: 58px;
-    height: 58px;
-    left: 0;
-    top: 0;
-    border-radius: 50%;
-    border: 1px solid rgba(101, 213, 255, 0.42);
-    box-shadow: 0 0 22px rgba(101, 213, 255, 0.28), inset 0 0 18px rgba(101, 213, 255, 0.16);
-    animation: bubbleRadar 2.6s ease-in-out infinite;
+  &:disabled {
+    cursor: default;
+    filter: saturate(0.45);
+    opacity: 0.78;
   }
 
-  &::after {
-    content: '';
-    position: absolute;
-    width: 56px;
-    height: 1px;
-    left: 44px;
-    top: 29px;
-    background: linear-gradient(90deg, rgba(101, 213, 255, 0.9), rgba(255, 204, 102, 0.52), transparent);
-    box-shadow: 0 0 12px rgba(101, 213, 255, 0.45);
-  }
+  &:not(:disabled):hover,
+  &:focus-visible,
+  &.is-active {
+    z-index: 3;
 
-  &:hover {
-    transform: translateY(-4px) scale(1.04);
-    z-index: 30;
-
-    .bubble-core {
-      border-color: rgba(255, 204, 102, 0.95);
-      box-shadow:
-          0 0 26px rgba(255, 204, 102, 0.58),
-          0 0 48px rgba(101, 213, 255, 0.38),
-          inset 0 0 16px rgba(255, 255, 255, 0.32);
-    }
-
-    .bubble-text {
-      border-color: rgba(255, 204, 102, 0.7);
-      box-shadow: 0 0 24px rgba(255, 204, 102, 0.2), inset 0 0 18px rgba(101, 213, 255, 0.16);
+    .marker-dot,
+    .marker-label {
+      border-color: rgba(255, 204, 102, 0.9);
+      box-shadow: 0 0 24px rgba(255, 204, 102, 0.34);
     }
   }
 
-  &.bubble-active {
-    z-index: 20;
+  &:focus-visible {
+    outline: 2px solid #65d5ff;
+    outline-offset: 2px;
   }
 }
 
-// 为前6个气泡设置不同的动画延迟
-.bubble:nth-child(1) { animation-delay: 0s; }
-.bubble:nth-child(2) { animation-delay: 0.5s; }
-.bubble:nth-child(3) { animation-delay: 1s; }
-.bubble:nth-child(4) { animation-delay: 1.5s; }
-.bubble:nth-child(5) { animation-delay: 2s; }
-.bubble:nth-child(6) { animation-delay: 2.5s; }
-
-.bubble-content {
+.marker-dot {
   position: absolute;
-  inset: 0;
-}
-
-.bubble-core {
-  position: absolute;
-  left: 8px;
-  top: 8px;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
   width: 42px;
   height: 42px;
   border-radius: 50%;
@@ -586,30 +483,31 @@ export default {
       inset 0 0 16px rgba(255, 255, 255, 0.24);
 }
 
-.bubble-core::before,
-.bubble-core::after {
+.marker-dot::before,
+.marker-dot::after {
   content: '';
   position: absolute;
   border-radius: 50%;
 }
 
-.bubble-core::before {
+.marker-dot::before {
   inset: 10px;
   background: #ffcc66;
   box-shadow: 0 0 16px rgba(255, 204, 102, 0.8);
   animation: corePulse 1.8s ease-in-out infinite;
 }
 
-.bubble-core::after {
+.marker-dot::after {
   inset: -7px;
   border: 1px dashed rgba(101, 213, 255, 0.58);
   animation: rotateRing 5s linear infinite;
 }
 
-.bubble-text {
+.marker-label {
   position: absolute;
-  left: 74px;
-  top: 7px;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
   min-width: 86px;
   height: 44px;
   box-sizing: border-box;
@@ -627,20 +525,20 @@ export default {
   backdrop-filter: blur(6px);
 }
 
-.bubble-text::before {
+.marker-label::before {
   content: '';
   position: absolute;
-  left: -5px;
-  top: 50%;
+  top: -5px;
+  left: 50%;
   width: 8px;
   height: 8px;
   border-left: 1px solid rgba(101, 213, 255, 0.54);
-  border-bottom: 1px solid rgba(101, 213, 255, 0.54);
+  border-top: 1px solid rgba(101, 213, 255, 0.54);
   background: rgba(2, 18, 45, 0.9);
-  transform: translateY(-50%) rotate(45deg);
+  transform: translateX(-50%) rotate(45deg);
 }
 
-.bubble-text strong {
+.marker-label strong {
   max-width: 96px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -652,7 +550,7 @@ export default {
   text-shadow: 0 0 10px rgba(101, 213, 255, 0.45);
 }
 
-.bubble-text span {
+.marker-label span {
   margin-top: 1px;
   font-size: 10px;
   line-height: 12px;
@@ -661,24 +559,38 @@ export default {
   letter-spacing: 2px;
 }
 
-// 悬浮动画
-@keyframes float {
-  0%, 100% {
-    transform: translateY(0px);
-  }
-  50% {
-    transform: translateY(-8px);
-  }
+.label-left .marker-label {
+  top: 50%;
+  left: auto;
+  right: 100%;
+  transform: translateY(-50%);
 }
 
-@keyframes bubbleRadar {
-  0%, 100% {
-    transform: scale(0.78);
-    opacity: 0.65;
-  }
-  50% {
-    transform: scale(1.3);
-    opacity: 0.08;
+.label-left .marker-label::before {
+  top: 50%;
+  left: auto;
+  right: -5px;
+  transform: translateY(-50%) rotate(135deg);
+}
+
+.label-below-right .marker-label {
+  left: 15%;
+  transform: none;
+}
+
+.label-below-right .marker-label::before {
+  left: 23%;
+}
+
+.inspection-marker:disabled .marker-dot::before,
+.inspection-marker:disabled .marker-dot::after {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inspection-marker .marker-dot::before,
+  .inspection-marker .marker-dot::after {
+    animation: none;
   }
 }
 
@@ -700,10 +612,6 @@ export default {
   50% {
     filter: drop-shadow(0 24px 34px rgba(0, 0, 0, 0.45)) drop-shadow(0 0 36px rgba(101, 213, 255, 0.26));
   }
-}
-
-.bubble-active {
-  animation: none !important;
 }
 
 /* 其他原有样式保持不变 */
